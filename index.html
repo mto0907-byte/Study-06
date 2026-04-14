@@ -195,11 +195,24 @@
     .stat-card.total  .stat-value { color: #4f80f7; }
     .stat-card.done   .stat-value { color: #38a169; }
     .stat-card.remain .stat-value { color: #e53e3e; }
+
+    .error-msg {
+      display: none;
+      margin-bottom: 12px;
+      padding: 10px 14px;
+      background: #fff5f5;
+      border: 1px solid #fed7d7;
+      border-radius: 8px;
+      color: #e53e3e;
+      font-size: 0.85rem;
+    }
   </style>
 </head>
 <body>
   <div class="container">
     <h1>🛒 쇼핑 리스트</h1>
+
+    <div class="error-msg" id="errorMsg"></div>
 
     <div class="input-row">
       <input type="text" id="itemInput" placeholder="상품을 입력하세요..." />
@@ -228,20 +241,28 @@
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script>
+  <script type="module">
+    import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
     const SUPABASE_URL = 'https://tyhazlkfwvoeqxhzyqhd.supabase.co';
     const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InR5aGF6bGtmd3ZvZXF4aHp5cWhkIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYwNzM5MjgsImV4cCI6MjA5MTY0OTkyOH0.5d_JM-9T6oXx2PtawwhF9YFObETz9L1AaV7Fxl0km5s';
-    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    const db = createClient(SUPABASE_URL, SUPABASE_KEY);
 
     let items = [];
 
+    function showError(msg) {
+      const el = document.getElementById('errorMsg');
+      el.textContent = msg;
+      el.style.display = 'block';
+      setTimeout(() => { el.style.display = 'none'; }, 4000);
+    }
+
     async function loadItems() {
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('shopping_items')
         .select('*')
         .order('created_at', { ascending: true });
-      if (error) { console.error('불러오기 오류:', error); return; }
+      if (error) { showError('불러오기 실패: ' + error.message); return; }
       items = data;
       render();
     }
@@ -274,9 +295,9 @@
         if (item.checked) li.classList.add('checked');
 
         li.innerHTML = `
-          <input type="checkbox" ${item.checked ? 'checked' : ''} onchange="toggleItem('${item.id}')" />
+          <input type="checkbox" ${item.checked ? 'checked' : ''} onchange="window._toggle('${item.id}')" />
           <span class="item-text">${escapeHtml(item.text)}</span>
-          <button class="delete-btn" onclick="deleteItem('${item.id}')">✕</button>
+          <button class="delete-btn" onclick="window._delete('${item.id}')">✕</button>
         `;
         list.appendChild(li);
       });
@@ -287,12 +308,12 @@
       const text = input.value.trim();
       if (!text) return;
 
-      const { data, error } = await supabase
+      const { data, error } = await db
         .from('shopping_items')
         .insert({ text, checked: false })
         .select()
         .single();
-      if (error) { console.error('추가 오류:', error); return; }
+      if (error) { showError('추가 실패: ' + error.message); return; }
 
       items.push(data);
       render();
@@ -304,22 +325,22 @@
       const item = items.find(i => i.id === id);
       if (!item) return;
 
-      const { error } = await supabase
+      const { error } = await db
         .from('shopping_items')
         .update({ checked: !item.checked })
         .eq('id', id);
-      if (error) { console.error('수정 오류:', error); return; }
+      if (error) { showError('수정 실패: ' + error.message); return; }
 
       item.checked = !item.checked;
       render();
     }
 
     async function deleteItem(id) {
-      const { error } = await supabase
+      const { error } = await db
         .from('shopping_items')
         .delete()
         .eq('id', id);
-      if (error) { console.error('삭제 오류:', error); return; }
+      if (error) { showError('삭제 실패: ' + error.message); return; }
 
       items = items.filter(i => i.id !== id);
       render();
@@ -329,11 +350,11 @@
       const checkedIds = items.filter(i => i.checked).map(i => i.id);
       if (checkedIds.length === 0) return;
 
-      const { error } = await supabase
+      const { error } = await db
         .from('shopping_items')
         .delete()
         .in('id', checkedIds);
-      if (error) { console.error('일괄 삭제 오류:', error); return; }
+      if (error) { showError('일괄 삭제 실패: ' + error.message); return; }
 
       items = items.filter(i => !i.checked);
       render();
@@ -342,6 +363,12 @@
     function escapeHtml(text) {
       return text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     }
+
+    // type="module" 스크립트는 전역 함수를 직접 노출하지 않으므로 window에 등록
+    window._toggle = toggleItem;
+    window._delete = deleteItem;
+    window.addItem = addItem;
+    window.clearChecked = clearChecked;
 
     document.getElementById('itemInput').addEventListener('keydown', e => {
       if (e.key === 'Enter') addItem();
